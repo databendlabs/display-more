@@ -214,6 +214,118 @@ mod tests {
         );
     }
 
+    /// The options of a rendering.
+    #[derive(Debug)]
+    struct Options {
+        separator: &'static str,
+        braces: (&'static str, &'static str),
+        ellipsis: &'static str,
+        elem: (&'static str, &'static str),
+        show_count: bool,
+    }
+
+    /// The default options of `DisplayIntoIter`.
+    const DEFAULT: Options = Options {
+        separator: ",",
+        braces: ("[", "]"),
+        ellipsis: "..",
+        elem: ("", ""),
+        show_count: false,
+    };
+
+    /// Renders `items` as the docs describe, without `DisplayIntoIter`: every item when there are
+    /// at most `limit` of them, and otherwise the first `limit - 1` items, the ellipsis and the
+    /// last item. With a limit of 0, the ellipsis stands for every item. `show_count` adds the
+    /// total to the ellipsis when items are left out.
+    fn reference(items: &[u64], limit: usize, options: &Options) -> String {
+        let (prefix, suffix) = options.elem;
+        let elem = |item: &u64| format!("{prefix}{item}{suffix}");
+
+        let parts = if items.len() <= limit {
+            items.iter().map(elem).collect::<Vec<_>>()
+        } else {
+            let mut ellipsis = options.ellipsis.to_string();
+            if options.show_count {
+                ellipsis.push_str(&format!("({} total)", items.len()));
+            }
+            let mut parts = items[..limit.saturating_sub(1)]
+                .iter()
+                .map(elem)
+                .collect::<Vec<_>>();
+            parts.push(ellipsis);
+            if limit > 0 {
+                parts.push(elem(&items[items.len() - 1]));
+            }
+            parts
+        };
+
+        let (left, right) = options.braces;
+        format!("{left}{}{right}", parts.join(options.separator))
+    }
+
+    /// `DisplayIntoIter`, and the slice and `BTreeSet` displays built on it, write the reference
+    /// rendering for every length up to 8, every limit up to 9 and the default one, with the
+    /// default options and with custom ones.
+    #[test]
+    fn test_display_matches_the_reference_for_every_length_and_limit() {
+        use crate::DisplayBTreeSetExt;
+        use crate::DisplaySliceExt;
+
+        let custom = Options {
+            separator: " | ",
+            braces: ("{", "}"),
+            ellipsis: "...",
+            elem: ("<", ">"),
+            show_count: false,
+        };
+        let counted = Options {
+            show_count: true,
+            ..DEFAULT
+        };
+
+        for len in 0..=8u64 {
+            let items = (1..=len).collect::<Vec<_>>();
+            let set = items.iter().copied().collect::<BTreeSet<_>>();
+
+            for limit in (0..=9).map(Some).chain([None]) {
+                for options in [&DEFAULT, &custom, &counted] {
+                    let want = reference(&items, limit.unwrap_or(5), options);
+
+                    let mut display = DisplayIntoIter::new(items.iter())
+                        .at_most(limit)
+                        .sep(options.separator)
+                        .braces(options.braces.0, options.braces.1)
+                        .ellipsis(options.ellipsis)
+                        .elem(options.elem.0, options.elem.1);
+                    if options.show_count {
+                        display = display.show_count();
+                    }
+                    let context = format!("len: {len}, limit: {limit:?}, options: {options:?}");
+                    assert_eq!(want, display.to_string(), "{context}");
+                }
+
+                let want = reference(&items, limit.unwrap_or(5), &DEFAULT);
+                assert_eq!(
+                    want,
+                    items.display().at_most(limit).to_string(),
+                    "slice, len: {len}, limit: {limit:?}"
+                );
+                assert_eq!(
+                    want,
+                    set.display().at_most(limit).to_string(),
+                    "set, len: {len}, limit: {limit:?}"
+                );
+                if let Some(n) = limit {
+                    assert_eq!(
+                        want,
+                        items.display_n(n).to_string(),
+                        "display_n, len: {len}, n: {n}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn test_display_into_iter_combined_formatting() {
         let values = [1, 2, 3, 4, 5, 6, 7];
