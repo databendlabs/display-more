@@ -99,7 +99,8 @@ where
             options.ellipsis
         };
 
-        if limit == 0 {
+        // At limit 0, the ellipsis stands for every item, and an empty input has none.
+        if limit == 0 && truncated {
             return write!(f, "{}{ellipsis}{}", options.left_brace, options.right_brace);
         }
 
@@ -193,6 +194,22 @@ mod tests {
             "[..,6]",
             DisplayIntoIter::new(values.iter())
                 .at_most(Some(1))
+                .to_string()
+        );
+
+        // No item is left out of an empty input, so no ellipsis stands for one.
+        let empty: [u64; 0] = [];
+        assert_eq!(
+            "[]",
+            DisplayIntoIter::new(empty.iter())
+                .at_most(Some(0))
+                .to_string()
+        );
+        assert_eq!(
+            "[]",
+            DisplayIntoIter::new(empty.iter())
+                .at_most(Some(0))
+                .show_count()
                 .to_string()
         );
     }
